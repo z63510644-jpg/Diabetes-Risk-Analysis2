@@ -1,3 +1,4 @@
+
 from __future__ import annotations
 
 import json
@@ -37,7 +38,6 @@ DEFAULTS = {
     "page": "Assessment",
     "assessment_payload": None,
     "demo_loaded": False,
-    "assessment_origin": "manual",
     "age": 32,
     "glucose": 92.0,
     "glucose_type": "Fasting",
@@ -55,19 +55,19 @@ for key, value in DEFAULTS.items():
 
 
 def tr(en: str, ar: str) -> str:
-    return ar if st.session_state.language == "العربية" else en
+    if st.session_state.language == "العربية":
+        return ar
+    return en
 
 
 # ============================================================
 # APPLICATION FUNCTIONS
 # ============================================================
 
-def go_to_input():
-    st.session_state.page = "Assessment"
-
-
 def clear_form():
+
     for key, value in DEFAULTS.items():
+
         if key in {
             "age",
             "glucose",
@@ -83,11 +83,11 @@ def clear_form():
 
     st.session_state.assessment_payload = None
     st.session_state.demo_loaded = False
-    st.session_state.assessment_origin = "manual"
     st.session_state.page = "Assessment"
 
 
 def load_demo(case_key: str):
+
     profile = DEMO_CASES[case_key]
     data = profile["data"]
 
@@ -106,7 +106,6 @@ def load_demo(case_key: str):
 
     st.session_state.assessment_payload = None
     st.session_state.demo_loaded = True
-    st.session_state.assessment_origin = "demo"
     st.session_state.page = "Assessment"
 
 
@@ -116,13 +115,13 @@ def submit_assessment():
 
     bmi = (
         float(st.session_state.weight_kg)
-        / (height_m * height_m)
+        / (height_m ** 2)
     )
 
     patient_data = {
         "age": int(st.session_state.age),
         "glucose": float(st.session_state.glucose),
-        "glucose_type": str(st.session_state.glucose_type),
+        "glucose_type": st.session_state.glucose_type,
         "bmi": round(bmi, 2),
         "systolic_bp": int(st.session_state.systolic_bp),
         "diastolic_bp": int(st.session_state.diastolic_bp),
@@ -138,10 +137,6 @@ def submit_assessment():
         patient_data
     )
 
-    st.session_state.assessment_origin = (
-        "demo" if st.session_state.demo_loaded else "manual"
-    )
-
     st.session_state.page = "Results"
 
 
@@ -150,15 +145,14 @@ def submit_assessment():
 # ============================================================
 
 @st.dialog("Scenario Library", width="large")
-def scenario_library_dialog():
+def scenario_library():
 
     st.caption(
         tr(
-            "Explore synthetic example profiles to understand how "
-            "the assessment behaves. These are demonstration cases, "
-            "not real patient records.",
-            "استكشف حالات تجريبية افتراضية لفهم طريقة عمل التقييم. "
-            "هذه أمثلة تعليمية وليست بيانات مرضى حقيقيين.",
+            "Explore synthetic profiles for demonstration purposes. "
+            "These are not real patient records.",
+            "استكشف الحالات التجريبية الافتراضية. "
+            "هذه ليست بيانات مرضى حقيقيين.",
         )
     )
 
@@ -174,7 +168,7 @@ def scenario_library_dialog():
     }
 
     selected_key = st.selectbox(
-        tr("Choose a scenario", "اختر حالة تجريبية"),
+        tr("Select a scenario", "اختر حالة تجريبية"),
         case_keys,
         format_func=lambda key: labels[key],
         key="scenario_selected",
@@ -183,89 +177,75 @@ def scenario_library_dialog():
     profile = DEMO_CASES[selected_key]
     data = profile["data"]
 
-    height_m = float(data["height_cm"]) / 100
+    height_m = data["height_cm"] / 100
+    bmi = data["weight_kg"] / (height_m ** 2)
 
-    bmi = (
-        float(data["weight_kg"])
-        / (height_m * height_m)
-    )
+    st.subheader(labels[selected_key])
 
-    st.markdown(f"### {labels[selected_key]}")
-
-    description = (
+    st.write(
         profile["description_ar"]
         if st.session_state.language == "العربية"
         else profile["description_en"]
     )
 
-    st.write(description)
+    col1, col2, col3, col4 = st.columns(4)
 
-    c1, c2, c3, c4 = st.columns(4)
-
-    c1.metric(
+    col1.metric(
         tr("Age", "العمر"),
         f'{data["age"]} {tr("years", "سنة")}',
     )
 
-    c2.metric(
+    col2.metric(
         tr("Glucose", "الجلوكوز"),
         f'{data["glucose"]:g} mg/dL',
     )
 
-    c3.metric(
+    col3.metric(
         "BMI",
-        f"{bmi:.1f}",
+        f"{bmi:.2f}",
     )
 
-    c4.metric(
+    col4.metric(
         tr("Blood pressure", "ضغط الدم"),
         f'{data["systolic_bp"]}/{data["diastolic_bp"]}',
     )
 
-    st.markdown(
-        f"""
-        <div class="scenario-detail">
+    st.divider()
 
-            <div>
-                <span>{tr("Measurement", "نوع القياس")}</span>
-                <strong>{data["glucose_type"]}</strong>
-            </div>
+    col1, col2 = st.columns(2)
 
-            <div>
-                <span>{tr("Height", "الطول")}</span>
-                <strong>{data["height_cm"]} cm</strong>
-            </div>
+    with col1:
+        st.write(
+            f'**{tr("Measurement", "نوع القياس")}:** '
+            f'{data["glucose_type"]}'
+        )
 
-            <div>
-                <span>{tr("Weight", "الوزن")}</span>
-                <strong>{data["weight_kg"]} kg</strong>
-            </div>
+        st.write(
+            f'**{tr("Height", "الطول")}:** '
+            f'{data["height_cm"]} cm'
+        )
 
-            <div>
-                <span>{tr("Family history", "تاريخ عائلي")}</span>
-                <strong>
-                    {
-                        tr("Yes", "نعم")
-                        if data["family_history"]
-                        else tr("No", "لا")
-                    }
-                </strong>
-            </div>
+        st.write(
+            f'**{tr("Weight", "الوزن")}:** '
+            f'{data["weight_kg"]} kg'
+        )
 
-            <div>
-                <span>{tr("Insulin", "الإنسولين")}</span>
-                <strong>
-                    {
-                        data["insulin"]
-                        if data["insulin"] is not None
-                        else tr("Not provided", "غير متاح")
-                    }
-                </strong>
-            </div>
+    with col2:
+        st.write(
+            f'**{tr("Family history", "تاريخ عائلي")}:** '
+            f'{tr("Yes", "نعم") if data["family_history"] else tr("No", "لا")}'
+        )
 
-        </div>
-        """,
-        unsafe_allow_html=True,
+        st.write(
+            f'**{tr("Insulin", "الإنسولين")}:** '
+            f'{data["insulin"] if data["insulin"] is not None else tr("Not provided", "غير متاح")}'
+        )
+
+    st.info(
+        tr(
+            "Synthetic demonstration data only.",
+            "بيانات افتراضية للتوضيح فقط.",
+        )
     )
 
     if st.button(
@@ -273,224 +253,8 @@ def scenario_library_dialog():
         type="primary",
         use_container_width=True,
     ):
-
         load_demo(selected_key)
         st.rerun()
-
-
-# ============================================================
-# CUSTOM DESIGN
-# ============================================================
-
-st.markdown(
-    """
-    <style>
-
-    @import url(
-        'https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap'
-    );
-
-    :root {
-        --ink: #17352f;
-        --muted: #71827c;
-        --green: #16785f;
-        --green-dark: #0e493d;
-        --green-soft: #e9f4ef;
-        --line: #e3ece7;
-        --surface: #ffffff;
-        --canvas: #f5f8f6;
-    }
-
-    .stApp {
-        background: var(--canvas);
-        color: var(--ink);
-    }
-
-    html, body, [class*="css"] {
-        font-family: 'DM Sans', 'IBM Plex Sans Arabic', sans-serif;
-    }
-
-    .block-container {
-        max-width: 1320px;
-        padding-top: 1.2rem;
-        padding-bottom: 3rem;
-    }
-
-    [data-testid="stSidebar"] {
-        background: #eef5f1;
-        border-right: 1px solid var(--line);
-    }
-
-    [data-testid="stMetric"] {
-        background: white;
-        border: 1px solid var(--line);
-        padding: 15px 17px;
-        border-radius: 15px;
-        box-shadow: 0 4px 14px rgba(21, 64, 49, .035);
-    }
-
-    [data-testid="stMetricLabel"] {
-        color: var(--muted);
-    }
-
-    [data-testid="stMetricValue"] {
-        color: var(--ink);
-        font-weight: 750;
-    }
-
-    .brand {
-        font-size: 1.08rem;
-        font-weight: 800;
-        letter-spacing: -.4px;
-        color: var(--green-dark);
-    }
-
-    .brand small {
-        display: block;
-        color: var(--muted);
-        font-size: .72rem;
-        font-weight: 500;
-        letter-spacing: .2px;
-        margin-top: 2px;
-    }
-
-    .hero {
-        background: linear-gradient(
-            115deg,
-            #103f35 0%,
-            #176b55 60%,
-            #25836a 100%
-        );
-
-        border-radius: 24px;
-        padding: 30px 34px;
-        color: white;
-        margin: 12px 0 25px;
-
-        box-shadow: 0 14px 34px rgba(14,73,61,.13);
-    }
-
-    .hero .eyebrow {
-        color: #b9dfcf;
-        text-transform: uppercase;
-        font-size: .72rem;
-        letter-spacing: 2px;
-        font-weight: 700;
-    }
-
-    .hero h1 {
-        color: white;
-        font-size: 2.1rem;
-        line-height: 1.15;
-        margin: 10px 0 8px;
-        font-weight: 800;
-    }
-
-    .hero p {
-        color: #e0eee8;
-        margin: 0;
-        max-width: 720px;
-        font-size: .98rem;
-    }
-
-    .section-title {
-        color: var(--ink);
-        font-size: 1.18rem;
-        font-weight: 750;
-        margin: 8px 0 4px;
-    }
-
-    .section-subtitle {
-        color: var(--muted);
-        font-size: .86rem;
-        margin-bottom: 15px;
-    }
-
-    .notice {
-        background: #edf6f1;
-        border: 1px solid #d7e9df;
-        border-left: 4px solid #398b6e;
-        border-radius: 12px;
-        padding: 13px 16px;
-        color: #315d4e;
-        margin: 12px 0 18px;
-        font-size: .88rem;
-    }
-
-    .scenario-detail {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0,1fr));
-        gap: 9px;
-        margin: 14px 0 20px;
-    }
-
-    .scenario-detail div {
-        background: #f5f8f6;
-        border: 1px solid #e5eee9;
-        border-radius: 11px;
-        padding: 11px 13px;
-        display: flex;
-        justify-content: space-between;
-        gap: 10px;
-    }
-
-    .scenario-detail span {
-        color: #71827c;
-        font-size: .82rem;
-    }
-
-    .scenario-detail strong {
-        color: #17352f;
-        font-size: .84rem;
-    }
-
-    .result-panel {
-        background: white;
-        border: 1px solid var(--line);
-        border-radius: 18px;
-        padding: 20px 22px;
-        margin: 10px 0 18px;
-    }
-
-    .muted {
-        color: var(--muted);
-        font-size: .86rem;
-    }
-
-    .footer {
-        border-top: 1px solid var(--line);
-        padding-top: 18px;
-        margin-top: 35px;
-        color: #82918b;
-        font-size: .78rem;
-        text-align: center;
-    }
-
-    div.stButton > button[kind="primary"],
-    div.stFormSubmitButton > button[kind="primary"] {
-        background: #16785f;
-        border-color: #16785f;
-        border-radius: 11px;
-        font-weight: 700;
-    }
-
-    div.stButton > button,
-    div.stFormSubmitButton > button {
-        border-radius: 11px;
-        min-height: 2.65rem;
-    }
-
-    [data-testid="stForm"] {
-        background: white;
-        border: 1px solid var(--line);
-        border-radius: 18px;
-        padding: 22px 22px 14px;
-    }
-
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
 
 
 # ============================================================
@@ -499,19 +263,13 @@ st.markdown(
 
 with st.sidebar:
 
-    st.markdown(
-        """
-        <div class="brand">
-            GlycoSense
-            <small>DIABETES RISK ANALYSIS</small>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    st.title("🩺 GlycoSense")
 
-    st.write("")
+    st.caption("DIABETES RISK ANALYSIS")
 
-    language_choice = st.radio(
+    st.divider()
+
+    language = st.radio(
         tr("Language", "اللغة"),
         ["English", "العربية"],
         index=(
@@ -520,16 +278,17 @@ with st.sidebar:
             else 1
         ),
         horizontal=True,
-        key="language_choice",
     )
 
-    if language_choice != st.session_state.language:
-        st.session_state.language = language_choice
+    if language != st.session_state.language:
+        st.session_state.language = language
         st.rerun()
 
-    st.markdown("---")
+    st.divider()
 
-    page_choice = st.radio(
+    st.subheader(tr("Navigation", "التنقل"))
+
+    selected_page = st.radio(
         tr("Workspace", "مساحة العمل"),
         ["Assessment", "Results"],
         index=(
@@ -537,18 +296,17 @@ with st.sidebar:
             if st.session_state.page == "Assessment"
             else 1
         ),
-        key="page_navigation",
     )
 
-    if page_choice != st.session_state.page:
-        st.session_state.page = page_choice
-        st.rerun()
+    st.session_state.page = selected_page
 
-    st.markdown("---")
+    st.divider()
 
-    st.caption(tr("PROJECT STATUS", "حالة المشروع"))
+    st.caption(tr("ENGINE INFORMATION", "معلومات المحرك"))
 
-    st.markdown("**Rule-based engine · v2.0**")
+    st.write("Rule-based engine")
+    st.write("Version 2.0")
+    st.write("27 assessment rules")
 
     st.caption(
         tr(
@@ -562,24 +320,18 @@ with st.sidebar:
 # TOP HEADER
 # ============================================================
 
-top_left, top_right = st.columns([5, 1])
+header_col1, header_col2 = st.columns([4, 1])
 
-with top_left:
-
-    st.markdown(
-        f"""
-        <div class="brand">
-            GlycoSense
-            <span style="color:#91a79d;font-weight:500">
-                / {tr("Health Intelligence", "الذكاء الصحي")}
-            </span>
-        </div>
-        """,
-        unsafe_allow_html=True,
+with header_col1:
+    st.title("GlycoSense")
+    st.caption(
+        tr(
+            "Health Intelligence Platform",
+            "منصة الذكاء الصحي",
+        )
     )
 
-with top_right:
-
+with header_col2:
     if st.button(
         tr("New assessment", "تقييم جديد"),
         use_container_width=True,
@@ -594,101 +346,71 @@ with top_right:
 
 if st.session_state.page == "Assessment":
 
-    st.markdown(
-        f"""
-        <section class="hero">
+    st.divider()
 
-            <div class="eyebrow">
-                {tr("Preventive health insights", "رؤى صحية وقائية")}
-            </div>
-
-            <h1>
-                {tr("Understand your indicators.", "افهم مؤشراتك الصحية.")}
-            </h1>
-
-            <p>
-                {
-                    tr(
-                        "A structured educational assessment of glucose, BMI, "
-                        "blood pressure and other relevant indicators — "
-                        "without replacing clinical diagnosis.",
-                        "تقييم تعليمي منظم للجلوكوز ومؤشر كتلة الجسم وضغط الدم "
-                        "وبعض المؤشرات الأخرى، دون أن يحل محل التشخيص الطبي.",
-                    )
-                }
-            </p>
-
-        </section>
-        """,
-        unsafe_allow_html=True,
+    st.title(
+        tr(
+            "Understand your health indicators",
+            "افهم مؤشراتك الصحية",
+        )
     )
 
-    title_col, action_col = st.columns(
-        [4, 1.3],
-        vertical_alignment="center",
+    st.write(
+        tr(
+            "A structured educational assessment of glucose, BMI, "
+            "blood pressure and other relevant indicators.",
+            "تقييم تعليمي منظم للجلوكوز ومؤشر كتلة الجسم وضغط الدم "
+            "وبعض المؤشرات الصحية الأخرى.",
+        )
     )
+
+    st.info(
+        tr(
+            "This platform supports educational screening. "
+            "It does not replace medical diagnosis.",
+            "هذه المنصة مخصصة للمساعدة التعليمية في الفحص، "
+            "ولا تستبدل التشخيص الطبي.",
+        )
+    )
+
+    st.divider()
+
+    title_col, button_col = st.columns([3, 1])
 
     with title_col:
-
-        st.markdown(
-            f"""
-            <div class="section-title">
-                {tr("Patient assessment", "تقييم الحالة")}
-            </div>
-
-            <div class="section-subtitle">
-                {tr(
-                    "Enter the available measurements below.",
-                    "أدخل القياسات المتاحة بالأسفل.",
-                )}
-            </div>
-            """,
-            unsafe_allow_html=True,
+        st.subheader(
+            tr("Patient assessment", "تقييم الحالة")
         )
 
-    with action_col:
-
+    with button_col:
         if st.button(
-            "✦  " + tr("Scenario library", "الحالات التجريبية"),
+            "✦ " + tr("Scenario Library", "الحالات التجريبية"),
             use_container_width=True,
         ):
-            scenario_library_dialog()
+            scenario_library()
 
     if st.session_state.demo_loaded:
 
-        st.markdown(
-            f"""
-            <div class="notice">
-                ✦ {
-                    tr(
-                        "Synthetic demonstration profile loaded. "
-                        "You can edit any value before running the assessment.",
-                        "تم تحميل حالة تجريبية افتراضية. "
-                        "يمكنك تعديل أي قيمة قبل تشغيل التقييم.",
-                    )
-                }
-            </div>
-            """,
-            unsafe_allow_html=True,
+        st.success(
+            tr(
+                "Synthetic scenario loaded. You can edit the values.",
+                "تم تحميل حالة تجريبية. يمكنك تعديل البيانات.",
+            )
         )
 
     # --------------------------------------------------------
-    # INPUT FORM
+    # PATIENT INPUT FORM
     # --------------------------------------------------------
 
-    with st.form(
-        "patient_assessment_form",
-        clear_on_submit=False,
-    ):
+    with st.form("patient_assessment_form"):
 
-        st.markdown(
-            "#### " + tr("Basic information", "البيانات الأساسية")
+        st.subheader(
+            tr("Basic information", "البيانات الأساسية")
         )
 
-        a1, a2, a3 = st.columns(3)
+        col1, col2, col3 = st.columns(3)
 
-        with a1:
-
+        with col1:
             st.number_input(
                 tr("Age (years)", "العمر (سنة)"),
                 min_value=1,
@@ -697,8 +419,7 @@ if st.session_state.page == "Assessment":
                 key="age",
             )
 
-        with a2:
-
+        with col2:
             st.number_input(
                 tr("Height (cm)", "الطول (سم)"),
                 min_value=80.0,
@@ -707,8 +428,7 @@ if st.session_state.page == "Assessment":
                 key="height_cm",
             )
 
-        with a3:
-
+        with col3:
             st.number_input(
                 tr("Weight (kg)", "الوزن (كجم)"),
                 min_value=20.0,
@@ -717,16 +437,15 @@ if st.session_state.page == "Assessment":
                 key="weight_kg",
             )
 
-        st.markdown("---")
+        st.divider()
 
-        st.markdown(
-            "#### " + tr("Glucose measurement", "قياس الجلوكوز")
+        st.subheader(
+            tr("Glucose measurement", "قياس الجلوكوز")
         )
 
-        g1, g2 = st.columns(2)
+        col1, col2 = st.columns(2)
 
-        with g1:
-
+        with col1:
             st.number_input(
                 tr("Glucose (mg/dL)", "الجلوكوز (مجم/ديسيلتر)"),
                 min_value=1.0,
@@ -735,8 +454,7 @@ if st.session_state.page == "Assessment":
                 key="glucose",
             )
 
-        with g2:
-
+        with col2:
             st.selectbox(
                 tr("Measurement type", "نوع القياس"),
                 ["Fasting", "Random", "Unknown"],
@@ -748,16 +466,15 @@ if st.session_state.page == "Assessment":
                 }[value],
             )
 
-        st.markdown("---")
+        st.divider()
 
-        st.markdown(
-            "#### " + tr("Additional indicators", "مؤشرات إضافية")
+        st.subheader(
+            tr("Additional indicators", "مؤشرات إضافية")
         )
 
-        b1, b2, b3 = st.columns(3)
+        col1, col2 = st.columns(2)
 
-        with b1:
-
+        with col1:
             st.number_input(
                 tr("Systolic BP (mmHg)", "الضغط الانقباضي"),
                 min_value=50,
@@ -766,8 +483,7 @@ if st.session_state.page == "Assessment":
                 key="systolic_bp",
             )
 
-        with b2:
-
+        with col2:
             st.number_input(
                 tr("Diastolic BP (mmHg)", "الضغط الانبساطي"),
                 min_value=30,
@@ -776,15 +492,14 @@ if st.session_state.page == "Assessment":
                 key="diastolic_bp",
             )
 
-        with b3:
-
-            st.number_input(
-                tr("Insulin (optional)", "الإنسولين (اختياري)"),
-                min_value=0.0,
-                max_value=500.0,
-                step=0.1,
-                key="insulin",
-            )
+        st.number_input(
+            tr("Insulin (optional)", "الإنسولين (اختياري)"),
+            min_value=0.0,
+            max_value=500.0,
+            step=0.1,
+            value=st.session_state.insulin,
+            key="insulin",
+        )
 
         st.checkbox(
             tr(
@@ -794,61 +509,50 @@ if st.session_state.page == "Assessment":
             key="family_history",
         )
 
-        current_height = (
-            float(st.session_state.height_cm) / 100
+        height_m = st.session_state.height_cm / 100
+
+        bmi_preview = (
+            st.session_state.weight_kg
+            / (height_m ** 2)
         )
 
-        current_bmi = (
-            float(st.session_state.weight_kg)
-            / (current_height ** 2)
+        st.metric(
+            tr("Calculated BMI", "مؤشر كتلة الجسم المحسوب"),
+            f"{bmi_preview:.2f}",
         )
 
-        st.caption(
-            f"{tr('Calculated BMI preview', 'معاينة مؤشر كتلة الجسم')}: "
-            f"**{current_bmi:.2f}**"
-        )
+        st.divider()
 
-        submit_col, clear_col = st.columns([3, 1])
+        col1, col2 = st.columns([3, 1])
 
-        with submit_col:
-
+        with col1:
             submitted = st.form_submit_button(
                 tr("Run assessment", "تشغيل التقييم"),
                 type="primary",
                 use_container_width=True,
             )
 
-        with clear_col:
-
+        with col2:
             cleared = st.form_submit_button(
                 tr("Clear", "مسح"),
                 use_container_width=True,
             )
 
     if submitted:
-
         submit_assessment()
         st.rerun()
 
     if cleared:
-
         clear_form()
         st.rerun()
 
-    st.markdown(
-        f"""
-        <div class="footer">
-            {
-                tr(
-                    "GlycoSense is an educational decision-support demonstration. "
-                    "It does not diagnose diabetes or replace professional medical advice.",
-                    "GlycoSense نموذج تعليمي للمساعدة في فهم المؤشرات، "
-                    "ولا يشخّص مرض السكري ولا يستبدل المشورة الطبية المتخصصة.",
-                )
-            }
-        </div>
-        """,
-        unsafe_allow_html=True,
+    st.divider()
+
+    st.caption(
+        tr(
+            "GlycoSense · Educational use only",
+            "GlycoSense · للاستخدام التعليمي فقط",
+        )
     )
 
 
@@ -862,40 +566,21 @@ elif st.session_state.page == "Results":
 
     if not payload:
 
-        st.markdown(
-            f"""
-            <section class="hero">
-                <div class="eyebrow">GlycoSense</div>
-
-                <h1>
-                    {tr("No assessment yet", "لا يوجد تقييم حتى الآن")}
-                </h1>
-
-                <p>
-                    {
-                        tr(
-                            "Enter patient measurements first, "
-                            "then run the assessment.",
-                            "أدخل القياسات أولاً ثم شغّل التقييم.",
-                        )
-                    }
-                </p>
-            </section>
-            """,
-            unsafe_allow_html=True,
+        st.warning(
+            tr(
+                "No assessment is available. Please enter measurements first.",
+                "لا يوجد تقييم متاح. أدخل القياسات أولاً.",
+            )
         )
 
         if st.button(
             tr("Go to assessment", "العودة للتقييم"),
             type="primary",
         ):
-            go_to_input()
+            st.session_state.page = "Assessment"
             st.rerun()
 
     else:
-
-        # Correct payload structure:
-        # assessment_service returns "analysis", not "result".
 
         result: dict[str, Any] = (
             payload.get("analysis", {}) or {}
@@ -917,103 +602,72 @@ elif st.session_state.page == "Results":
             or tr("Insufficient data", "بيانات غير كافية")
         )
 
-        summary_value = result.get("summary", "")
+        summary = result.get("summary", "")
 
-        if isinstance(summary_value, dict):
-
-            summary_value = (
-                summary_value.get("message")
-                or summary_value.get("text")
-                or summary_value.get("description")
+        if isinstance(summary, dict):
+            summary = (
+                summary.get("message")
+                or summary.get("text")
+                or summary.get("description")
                 or ""
             )
 
-        if not isinstance(summary_value, str):
-            summary_value = str(summary_value)
+        st.divider()
 
-        # ----------------------------------------------------
-        # RESULTS HEADER
-        # ----------------------------------------------------
+        st.title(
+            tr("Assessment report", "تقرير التقييم")
+        )
 
-        st.markdown(
-            f"""
-            <section class="hero">
-
-                <div class="eyebrow">
-                    {tr("Assessment report", "تقرير التقييم")}
-                </div>
-
-                <h1>
-                    {tr("Your assessment overview", "ملخص التقييم")}
-                </h1>
-
-                <p>
-                    {
-                        tr(
-                            "Review the separate health indicators and "
-                            "the rules triggered by the entered measurements.",
-                            "راجع المؤشرات الصحية بشكل منفصل والقواعد "
-                            "التي انطبقت على القياسات المدخلة.",
-                        )
-                    }
-                </p>
-
-            </section>
-            """,
-            unsafe_allow_html=True,
+        st.write(
+            tr(
+                "Review the assessment classification and individual health indicators.",
+                "راجع التصنيف ومؤشرات الحالة الصحية بشكل منفصل.",
+            )
         )
 
         # ----------------------------------------------------
         # CLASSIFICATION
         # ----------------------------------------------------
 
-        st.markdown(
-            "### " + tr("Overall classification", "التصنيف العام")
+        st.subheader(
+            tr("Overall classification", "التصنيف العام")
         )
 
-        st.markdown(
-            f"""
-            <div class="result-panel">
+        with st.container(border=True):
 
-                <div style="
-                    font-size:1.35rem;
-                    font-weight:800;
-                    color:#176b55;
-                ">
-                    {classification}
-                </div>
+            st.subheader(str(classification))
 
-                <div class="muted">
-                    {summary_value}
-                </div>
+            if summary:
+                st.write(summary)
 
-            </div>
-            """,
-            unsafe_allow_html=True,
+        # ----------------------------------------------------
+        # PATIENT SUMMARY
+        # ----------------------------------------------------
+
+        st.subheader(
+            tr("Patient summary", "ملخص بيانات الحالة")
         )
 
-        # ----------------------------------------------------
-        # PATIENT METRICS
-        # ----------------------------------------------------
+        col1, col2, col3 = st.columns(3)
 
-        m1, m2, m3, m4, m5 = st.columns(5)
-
-        m1.metric(
+        col1.metric(
             tr("Age", "العمر"),
-            f'{patient_data.get("age", "—")}',
+            f'{patient_data.get("age", "—")} {tr("years", "سنة")}',
         )
 
-        m2.metric(
+        col2.metric(
             tr("Glucose", "الجلوكوز"),
             f'{patient_data.get("glucose", "—")} mg/dL',
         )
 
-        m3.metric(
+        col3.metric(
             "BMI",
             f'{patient_data.get("bmi", "—")}',
         )
 
-        m4.metric(
+        col1, col2 = st.columns(2)
+
+        col1.metric(
             tr("Blood pressure", "ضغط الدم"),
             (
                 f'{patient_data.get("systolic_bp", "—")}'
@@ -1021,7 +675,7 @@ elif st.session_state.page == "Results":
             ),
         )
 
-        m5.metric(
+        col2.metric(
             tr("Family history", "تاريخ عائلي"),
             (
                 tr("Yes", "نعم")
@@ -1034,17 +688,13 @@ elif st.session_state.page == "Results":
         # CHARTS
         # ----------------------------------------------------
 
-        st.markdown("---")
+        st.divider()
 
-        st.markdown(
-            "### " + tr(
-                "Indicator visualizations",
-                "الرسوم التوضيحية للمؤشرات",
-            )
+        st.subheader(
+            tr("Indicator visualizations", "الرسوم التوضيحية")
         )
 
         chart_jobs = [
-
             (
                 tr("Glucose reference", "النطاق المرجعي للجلوكوز"),
                 lambda: glucose_reference_chart(
@@ -1052,19 +702,16 @@ elif st.session_state.page == "Results":
                     str(patient_data.get("glucose_type", "Unknown")),
                 ),
             ),
-
             (
                 tr("BMI reference", "مؤشر كتلة الجسم"),
                 lambda: bmi_reference_chart(
                     float(patient_data.get("bmi", 0))
                 ),
             ),
-
             (
                 tr("Health indicators", "المؤشرات الصحية"),
                 lambda: indicator_bar_chart(patient_data),
             ),
-
             (
                 tr("Triggered rules", "القواعد المنطبقة"),
                 lambda: triggered_rules_chart(result),
@@ -1073,22 +720,21 @@ elif st.session_state.page == "Results":
 
         for start in (0, 2):
 
-            chart_cols = st.columns(2)
+            columns = st.columns(2)
 
-            for offset, (chart_title, chart_fn) in enumerate(
+            for index, (chart_title, chart_function) in enumerate(
                 chart_jobs[start:start + 2]
             ):
 
-                with chart_cols[offset]:
+                with columns[index]:
 
                     st.markdown(f"#### {chart_title}")
 
                     try:
 
-                        figure = chart_fn()
+                        figure = chart_function()
 
                         if figure is not None:
-
                             st.pyplot(
                                 figure,
                                 use_container_width=True,
@@ -1096,12 +742,12 @@ elif st.session_state.page == "Results":
 
                             plt.close(figure)
 
-                    except Exception as exc:
+                    except Exception as error:
 
-                        st.info(
+                        st.warning(
                             tr(
-                                f"This chart is currently unavailable: {exc}",
-                                f"هذا الرسم غير متاح حالياً: {exc}",
+                                f"Chart unavailable: {error}",
+                                f"الرسم غير متاح حالياً: {error}",
                             )
                         )
 
@@ -1113,8 +759,10 @@ elif st.session_state.page == "Results":
 
         if warnings:
 
-            st.markdown(
-                "### " + tr("Important notices", "تنبيهات مهمة")
+            st.divider()
+
+            st.subheader(
+                tr("Important notices", "تنبيهات مهمة")
             )
 
             for warning in warnings:
@@ -1129,7 +777,6 @@ elif st.session_state.page == "Results":
                     )
 
                 else:
-
                     message = str(warning)
 
                 st.warning(message)
@@ -1144,8 +791,10 @@ elif st.session_state.page == "Results":
 
         if recommendations:
 
-            st.markdown(
-                "### " + tr("Recommendations", "التوصيات")
+            st.divider()
+
+            st.subheader(
+                tr("Recommendations", "التوصيات")
             )
 
             for recommendation in recommendations:
@@ -1165,14 +814,15 @@ elif st.session_state.page == "Results":
                         or ""
                     )
 
-                    st.markdown(f"**{title}**")
+                    with st.container(border=True):
 
-                    if message:
-                        st.write(message)
+                        st.markdown(f"**{title}**")
+
+                        if message:
+                            st.write(message)
 
                 else:
-
-                    st.markdown(f"- {recommendation}")
+                    st.write(f"• {recommendation}")
 
         # ----------------------------------------------------
         # TRIGGERED RULES
@@ -1207,8 +857,9 @@ elif st.session_state.page == "Results":
                             or ""
                         )
 
-                        description = (
-                            rule.get("description")
+                        explanation = (
+                            rule.get("explanation")
+                            or rule.get("description")
                             or rule.get("reason")
                             or rule.get("message")
                             or ""
@@ -1218,11 +869,10 @@ elif st.session_state.page == "Results":
                             f"**{rule_id} {rule_name}**"
                         )
 
-                        if description:
-                            st.write(description)
+                        if explanation:
+                            st.write(explanation)
 
                     else:
-
                         st.write(rule)
 
         # ----------------------------------------------------
@@ -1254,15 +904,15 @@ elif st.session_state.page == "Results":
         # EXPORT REPORT
         # ----------------------------------------------------
 
-        st.markdown("---")
+        st.divider()
 
-        st.markdown(
-            "### " + tr("Export report", "تصدير التقرير")
+        st.subheader(
+            tr("Export report", "تصدير التقرير")
         )
 
-        d1, d2 = st.columns(2)
+        col1, col2 = st.columns(2)
 
-        with d1:
+        with col1:
 
             st.download_button(
                 tr("Download JSON", "تحميل JSON"),
@@ -1277,14 +927,12 @@ elif st.session_state.page == "Results":
                 use_container_width=True,
             )
 
-        with d2:
+        with col2:
 
             try:
-
                 markdown_report = assessment_markdown(payload)
 
             except Exception:
-
                 markdown_report = json.dumps(
                     payload,
                     ensure_ascii=False,
@@ -1307,45 +955,29 @@ elif st.session_state.page == "Results":
         # MEDICAL DISCLAIMER
         # ----------------------------------------------------
 
-        st.markdown(
-            f"""
-            <div class="notice">
-                {
-                    tr(
-                        "Clinical note: GlycoSense is a rule-based educational "
-                        "screening tool. A screening indicator is not a diagnosis. "
-                        "Glucose findings may require repeat testing and confirmation "
-                        "by a qualified healthcare professional. Seek prompt medical "
-                        "guidance for concerning symptoms or markedly abnormal readings.",
-                        "ملاحظة طبية: GlycoSense أداة فحص تعليمية تعتمد على قواعد محددة. "
-                        "المؤشر الناتج ليس تشخيصاً. قد تتطلب نتائج الجلوكوز إعادة القياس "
-                        "والتأكيد بواسطة مختص رعاية صحية. اطلب المشورة الطبية سريعاً "
-                        "عند وجود أعراض مقلقة أو قراءات شديدة الارتفاع أو الانخفاض.",
-                    )
-                }
-            </div>
-            """,
-            unsafe_allow_html=True,
+        st.divider()
+
+        st.info(
+            tr(
+                "Clinical note: GlycoSense is an educational, "
+                "rule-based screening tool. A screening indicator "
+                "is not a diagnosis. Glucose findings may require "
+                "repeat testing and confirmation by a qualified "
+                "healthcare professional.",
+                "ملاحظة طبية: GlycoSense أداة فحص تعليمية تعتمد على "
+                "قواعد محددة. المؤشر الناتج ليس تشخيصاً. قد تتطلب "
+                "نتائج الجلوكوز إعادة القياس والتأكيد بواسطة مختص "
+                "رعاية صحية.",
+            )
         )
 
         if st.button(
             tr("Back to assessment", "العودة إلى التقييم"),
             type="primary",
         ):
-
-            go_to_input()
+            st.session_state.page = "Assessment"
             st.rerun()
 
-        st.markdown(
-            f"""
-            <div class="footer">
-                {
-                    tr(
-                        "Generated by GlycoSense · Educational use only",
-                        "تم إنشاء التقرير بواسطة GlycoSense · للاستخدام التعليمي فقط",
-                    )
-                }
-            </div>
-            """,
-            unsafe_allow_html=True,
-    )
+        st.caption(
+            "GlycoSense · Educational use only"
+        )
