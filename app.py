@@ -1,63 +1,48 @@
-"""GlycoSense - Diabetes Indicator Analysis.
+"""GlycoSense - diabetes indicator analysis.
 
-Single-file application: Streamlit UI, 27-rule explainable engine (24 assessment
-rules), rule metadata, validation, report building, charts, translations, demo
-cases and the assessment service.
-
-This is an educational software project. It is not a medical device, does not
-diagnose diabetes, and does not calculate disease probability. A single reading
-cannot confirm or exclude a diagnosis.
-
-The file is organised in nine numbered sections, one per former module. Behaviour
-is unchanged from the modular version; this is a move, not a rewrite.
+Educational use only. Not a medical device and not a diagnosis.
 """
-
 from __future__ import annotations
 
 import json
 import math
 from collections import Counter
 from datetime import datetime, timezone
-from typing import Any, Iterable, Protocol
+from typing import Any, Iterable
 
 import matplotlib.pyplot as plt
 import streamlit as st
 from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
 
-# ==========================================================================
-# SECTION 1 OF 9 - RULE METADATA
-# (formerly rules.py)  Complete, auditable metadata for all 27 project rules.
-# ==========================================================================
-
 RULES = [
-    # A. Individual rules — Glucose (3)
+    # glucose
     {"id":"G001", "name":"Fasting glucose below 100", "condition":"glucose_type == 'Fasting' and glucose < 100", "indicator":"Glucose", "outcome":"Low Indicator Level", "explanation":"Fasting glucose is below 100 mg/dL, within the reference range used by this educational system.", "source":"ADA Standards of Care in Diabetes—2026"},
     {"id":"G002", "name":"Fasting glucose 100 to below 126", "condition":"glucose_type == 'Fasting' and 100 <= glucose < 126", "indicator":"Glucose", "outcome":"Moderate Indicator Level", "explanation":"Fasting glucose is within the impaired fasting glucose range of 100–125 mg/dL.", "source":"ADA Standards of Care in Diabetes—2026"},
     {"id":"G003", "name":"Fasting glucose 126 or above", "condition":"glucose_type == 'Fasting' and glucose >= 126", "indicator":"Glucose", "outcome":"High Indicator Level", "explanation":"Fasting glucose has reached a clinical diagnostic threshold; confirmation is required and this application does not diagnose.", "source":"ADA Standards of Care in Diabetes—2026"},
-    # BMI (6)
+    # BMI
     {"id":"B001", "name":"Underweight BMI category", "condition":"bmi < 18.5", "indicator":"BMI", "outcome":"Underweight", "explanation":"Adult BMI is below 18.5 kg/m²; BMI is a screening measure, not a diagnosis.", "source":"CDC Adult BMI Categories"},
     {"id":"B002", "name":"Healthy-weight BMI category", "condition":"18.5 <= bmi < 25", "indicator":"BMI", "outcome":"Healthy Weight", "explanation":"Adult BMI is from 18.5 to below 25 kg/m²; BMI is a screening measure, not a diagnosis.", "source":"CDC Adult BMI Categories"},
     {"id":"B003", "name":"Overweight BMI category", "condition":"25 <= bmi < 30", "indicator":"BMI", "outcome":"Overweight", "explanation":"Adult BMI is from 25 to below 30 kg/m²; BMI is a screening measure, not a diagnosis.", "source":"CDC Adult BMI Categories"},
     {"id":"B004", "name":"Class 1 obesity BMI category", "condition":"30 <= bmi < 35", "indicator":"BMI", "outcome":"Class 1 Obesity", "explanation":"Adult BMI is from 30 to below 35 kg/m²; BMI is a screening measure, not a diagnosis.", "source":"CDC Adult BMI Categories"},
     {"id":"B005", "name":"Class 2 obesity BMI category", "condition":"35 <= bmi < 40", "indicator":"BMI", "outcome":"Class 2 Obesity", "explanation":"Adult BMI is from 35 to below 40 kg/m²; BMI is a screening measure, not a diagnosis.", "source":"CDC Adult BMI Categories"},
     {"id":"B006", "name":"Class 3 obesity BMI category", "condition":"bmi >= 40", "indicator":"BMI", "outcome":"Class 3 Obesity", "explanation":"Adult BMI is 40 kg/m² or higher; BMI is a screening measure, not a diagnosis.", "source":"CDC Adult BMI Categories"},
-    # Blood pressure (5)
+    # blood pressure
     {"id":"BP001", "name":"Normal blood pressure category", "condition":"systolic < 120 and diastolic < 80, with no higher category met", "indicator":"Blood Pressure", "outcome":"Normal Range", "explanation":"Both values are below 120/80 mmHg.", "source":"2025 AHA/ACC Blood Pressure Guideline"},
     {"id":"BP002", "name":"Elevated blood pressure category", "condition":"120 <= systolic <= 129 and diastolic < 80, with no higher category met", "indicator":"Blood Pressure", "outcome":"Elevated Range", "explanation":"Systolic pressure is 120–129 mmHg and diastolic pressure is below 80 mmHg.", "source":"2025 AHA/ACC Blood Pressure Guideline"},
     {"id":"BP003", "name":"Stage 1 hypertension range", "condition":"130 <= systolic <= 139 or 80 <= diastolic <= 89, unless a higher category is met", "indicator":"Blood Pressure", "outcome":"Stage 1 Range", "explanation":"At least one value is in the Stage 1 range; a single reading does not establish a diagnosis.", "source":"2025 AHA/ACC Blood Pressure Guideline"},
     {"id":"BP004", "name":"Stage 2 hypertension range", "condition":"systolic >= 140 or diastolic >= 90, unless severe range is met", "indicator":"Blood Pressure", "outcome":"Stage 2 Range", "explanation":"At least one value is in the Stage 2 range; a single reading does not establish a diagnosis.", "source":"2025 AHA/ACC Blood Pressure Guideline"},
     {"id":"BP005", "name":"Severe blood pressure range", "condition":"systolic > 180 or diastolic > 120", "indicator":"Blood Pressure", "outcome":"Severe Range alert", "explanation":"The entered value is above the severe-range threshold; seek prompt medical guidance, and seek emergency help if concerning symptoms occur.", "source":"American Heart Association blood pressure guidance"},
-    # Family history (2)
+    # family history
     {"id":"F001", "name":"Parent or sibling with type 2 diabetes", "condition":"family_history is True", "indicator":"Family History", "outcome":"Risk factor present", "explanation":"A parent or sibling with type 2 diabetes is a recognized risk factor; it does not change glucose classification.", "source":"CDC Diabetes Risk Factors"},
     {"id":"F002", "name":"No reported parent or sibling with type 2 diabetes", "condition":"family_history is False", "indicator":"Family History", "outcome":"No reported family history", "explanation":"No such family history was reported; this does not rule out risk.", "source":"Project logic; question scoped to CDC risk-factor wording"},
-    # Age (2)
+    # age
     {"id":"A001", "name":"Age 45 or older", "condition":"age >= 45", "indicator":"Age", "outcome":"Age-related risk factor present", "explanation":"Age 45 or older is a recognized type 2 diabetes risk factor; it does not determine glucose classification.", "source":"CDC Diabetes Risk Factors"},
     {"id":"A002", "name":"Age below 45", "condition":"20 <= age < 45", "indicator":"Age", "outcome":"Age-related risk factor not present", "explanation":"The age-related factor at 45 or older is not present; this does not mean there is no risk.", "source":"Project logic"},
-    # Insulin (2)
+    # insulin
     {"id":"I001", "name":"Insulin value provided", "condition":"insulin is not None", "indicator":"Insulin", "outcome":"Display entered value only", "explanation":"Insulin is displayed without a category because interpretation depends on clinical context and laboratory methods.", "source":"MedlinePlus Insulin in Blood Test"},
     {"id":"I002", "name":"Insulin value not provided", "condition":"insulin is None", "indicator":"Insulin", "outcome":"Not Provided", "explanation":"Insulin is optional and its absence does not block other analysis.", "source":"Project logic"},
-    # Combined logic (7)
+    # combined rules
     {"id":"C001", "name":"Random glucose disables fasting thresholds", "condition":"glucose_type == 'Random'", "indicator":"Combined Logic", "outcome":"Do not apply G001–G003", "explanation":"Random glucose is shown as context only; fasting thresholds are not applied.", "source":"Project logic; ADA test criteria distinguish random from fasting"},
     {"id":"C002", "name":"Unknown glucose type disables fasting thresholds", "condition":"glucose_type == 'Unknown'", "indicator":"Combined Logic", "outcome":"Insufficient Data for glucose classification", "explanation":"The measurement type is unknown, so fasting thresholds cannot be applied.", "source":"Project logic"},
     {"id":"C003", "name":"Age below project eligibility", "condition":"age < 20", "indicator":"Eligibility", "outcome":"Stop analysis", "explanation":"The project is scoped to adults aged 20 years and older.", "source":"Project scope; CDC adult BMI categories apply from age 20"},
@@ -69,90 +54,8 @@ RULES = [
 
 RULE_COUNT = len(RULES)
 
-# ==========================================================================
-# SECTION 2 OF 9 - TRANSLATIONS (ENGLISH / ARABIC)
-# (formerly translations.py)  Central Arabic/English copy, rule titles and recommendation text.
-# ==========================================================================
 
-TEXT = {
-"en":{
-"app_subtitle":"DIABETES INDICATOR ANALYSIS","step_input":"01 / INPUT","step_result":"02 / RESULTS","input_page":"Patient input","result_page":"Analysis results","language":"Language",
-"hero_title":"Understand the indicators. See the reasoning.","hero_subtitle":"A transparent educational review of selected health measurements — without hidden scores or probability claims.",
-"demo_title":"Start with a sample case","demo_desc":"Load a synthetic profile instantly, or enter values manually.","choose_demo":"Choose a demo case","load_demo":"Load sample into form","demo_loaded":"Sample loaded. Review the values, then run the analysis.",
-"manual_title":"Enter measurements","manual_desc":"BMI is calculated automatically from height and weight.","age":"Age (years)","glucose":"Glucose (mg/dL)","glucose_type":"Measurement type","fasting":"Fasting","random":"Random","unknown":"Unknown",
-"height":"Height (cm)","weight":"Weight (kg)","systolic":"Systolic BP (mmHg)","diastolic":"Diastolic BP (mmHg)","family":"Parent or sibling with type 2 diabetes?","yes":"Yes","no":"No","insulin_toggle":"Add optional insulin value","insulin":"Insulin (µIU/mL)",
-"bmi_preview":"CALCULATED BMI","required_note":"Designed for adults aged 20+. Technical input limits are not medical thresholds.","analyze":"Analyze this case","clear":"Clear form",
-"result_empty":"No analysis yet","result_empty_desc":"Complete the input page or load a sample, then run analysis to see its result here.","go_input":"Go to patient input","result_title":"Your analysis","synthetic":"SYNTHETIC DEMO CASE","manual":"MANUAL ENTRY",
-"glucose_result":"FASTING GLUCOSE INDICATOR","low":"LOW INDICATOR LEVEL","moderate":"MODERATE INDICATOR LEVEL","high":"HIGH INDICATOR LEVEL","insufficient":"INSUFFICIENT DATA",
-"low_desc":"No elevated fasting-glucose indicator was detected by this project's thresholds. This does not rule out diabetes.","moderate_desc":"The fasting glucose value is in the 100–125 mg/dL interval. Clinical interpretation requires context.","high_desc":"The fasting glucose value is at or above 126 mg/dL and requires clinical confirmation. This application does not diagnose.",
-"other_indicators":"Other indicators","bmi":"Body mass index","blood_pressure":"Blood pressure","family_history":"Family history","recommendations":"Recommended next steps","rules":"Why this result appeared","triggered":"Triggered rules","warnings":"Important notices","charts":"Visual analysis","report":"Export report","download_json":"Download JSON","download_md":"Download Markdown",
-"disclaimer":"Educational use only. Not a medical device and not a diagnosis. A single reading cannot confirm or exclude diabetes. Discuss health concerns with a qualified healthcare professional.",
-"glucose_not_fasting":"Fasting thresholds were not applied because the measurement type is not confirmed as fasting.","validation":"Please review these input issues:","normal_bp":"Normal range","family_yes":"Reported","family_no":"Not reported","rule":"Rule","explanation":"Explanation","source":"Source","priority":"Priority","data_saved":"The selected case and its exact input values produced this result."
-},
-"ar":{
-"app_subtitle":"تحليل مؤشرات السكري","step_input":"01 / إدخال البيانات","step_result":"02 / النتائج","input_page":"إدخال البيانات","result_page":"نتائج التحليل","language":"اللغة",
-"hero_title":"افهم المؤشرات. واعرف سبب النتيجة.","hero_subtitle":"مراجعة تعليمية واضحة للقياسات الصحية، دون درجات مخفية أو ادعاءات باحتمالية الإصابة.",
-"demo_title":"ابدأ بحالة تجريبية","demo_desc":"حمّل ملف حالة افتراضية تلقائيًا، أو أدخل القيم يدويًا.","choose_demo":"اختر حالة تجريبية","load_demo":"تحميل الحالة في النموذج","demo_loaded":"تم تحميل الحالة. راجع القيم ثم شغّل التحليل.",
-"manual_title":"إدخال القياسات","manual_desc":"يتم حساب مؤشر كتلة الجسم تلقائيًا من الطول والوزن.","age":"العمر (سنة)","glucose":"الجلوكوز (مجم/ديسيلتر)","glucose_type":"نوع القياس","fasting":"صائم","random":"عشوائي","unknown":"غير معروف",
-"height":"الطول (سم)","weight":"الوزن (كجم)","systolic":"الضغط الانقباضي (mmHg)","diastolic":"الضغط الانبساطي (mmHg)","family":"وجود تاريخ سكري من النوع الثاني لدى أحد الوالدين أو الأشقاء؟","yes":"نعم","no":"لا","insulin_toggle":"إضافة قيمة الأنسولين (اختياري)","insulin":"الأنسولين (µIU/mL)",
-"bmi_preview":"مؤشر كتلة الجسم المحسوب","required_note":"المشروع مخصص للبالغين من عمر 20 سنة. حدود الإدخال التقنية ليست حدودًا طبية.","analyze":"تحليل الحالة","clear":"مسح البيانات",
-"result_empty":"لا توجد نتيجة حتى الآن","result_empty_desc":"أكمل صفحة الإدخال أو حمّل حالة تجريبية ثم شغّل التحليل لعرض النتيجة هنا.","go_input":"الانتقال لإدخال البيانات","result_title":"نتيجة التحليل","synthetic":"حالة تجريبية افتراضية","manual":"إدخال يدوي",
-"glucose_result":"مؤشر سكر الدم الصائم","low":"مستوى المؤشر منخفض","moderate":"مستوى المؤشر متوسط","high":"مستوى المؤشر مرتفع","insufficient":"بيانات غير كافية",
-"low_desc":"لم تظهر قراءة سكر صائم مرتفعة وفق حدود المشروع. هذه النتيجة لا تستبعد الإصابة بالسكري.","moderate_desc":"تقع قراءة سكر الصائم ضمن نطاق 100–125 مجم/ديسيلتر. التفسير الطبي يحتاج إلى سياق.","high_desc":"تبلغ قراءة سكر الصائم 126 مجم/ديسيلتر أو أكثر، وتحتاج إلى تأكيد طبي. التطبيق لا يقدم تشخيصًا.",
-"other_indicators":"مؤشرات أخرى","bmi":"مؤشر كتلة الجسم","blood_pressure":"ضغط الدم","family_history":"التاريخ العائلي","recommendations":"الخطوات المقترحة","rules":"لماذا ظهرت هذه النتيجة؟","triggered":"القواعد المفعّلة","warnings":"تنبيهات مهمة","charts":"التحليل المرئي","report":"تصدير التقرير","download_json":"تنزيل JSON","download_md":"تنزيل Markdown",
-"disclaimer":"للاستخدام التعليمي فقط. ليس جهازًا طبيًا ولا يقدم تشخيصًا. لا تكفي قراءة واحدة لتأكيد السكري أو استبعاده. ناقش المخاوف الصحية مع مختص رعاية صحية مؤهل.",
-"glucose_not_fasting":"لم تُطبق حدود سكر الصائم لأن نوع القياس غير مؤكد أنه صائم.","validation":"يرجى مراجعة مشكلات الإدخال التالية:","normal_bp":"ضمن النطاق الطبيعي","family_yes":"موجود","family_no":"غير مُبلغ عنه","rule":"القاعدة","explanation":"التفسير","source":"المصدر","priority":"الأولوية","data_saved":"تم استخدام الحالة المختارة وقيمها الفعلية في إنتاج هذه النتيجة."
-}}
-
-
-RULES_AR = {
-"G001":"سكر صائم أقل من 100","G002":"سكر صائم من 100 إلى أقل من 126","G003":"سكر صائم 126 أو أكثر",
-"B001":"فئة مؤشر كتلة الجسم: نقص الوزن","B002":"فئة مؤشر كتلة الجسم: وزن صحي","B003":"فئة مؤشر كتلة الجسم: زيادة الوزن",
-"B004":"السمنة من الدرجة الأولى","B005":"السمنة من الدرجة الثانية","B006":"السمنة من الدرجة الثالثة",
-"BP001":"ضغط الدم ضمن النطاق الطبيعي","BP002":"ضغط الدم مرتفع","BP003":"نطاق ارتفاع ضغط الدم - المرحلة الأولى",
-"BP004":"نطاق ارتفاع ضغط الدم - المرحلة الثانية","BP005":"نطاق شديد لارتفاع ضغط الدم",
-"F001":"وجود تاريخ عائلي لدى أحد الوالدين أو الأشقاء","F002":"لم يتم الإبلاغ عن تاريخ عائلي لدى الوالدين أو الأشقاء",
-"A001":"العمر 45 سنة أو أكثر","A002":"العمر أقل من 45 سنة",
-"I001":"تم إدخال قيمة الأنسولين","I002":"لم يتم إدخال قيمة الأنسولين",
-"C001":"تعطيل حدود الصائم عند اختيار قياس عشوائي","C002":"تعطيل حدود الصائم عند عدم معرفة نوع القياس",
-"C003":"العمر أقل من نطاق المشروع","C004":"إيقاف التحليل عند وجود بيانات غير صالحة أو ناقصة",
-"C005":"غياب الأنسولين لا يمنع التحليل","C006":"اعتماد تصنيف ضغط الدم الأعلى بين الرقمين",
-"C007":"مؤشر كتلة الجسم مستقل عن تصنيف الجلوكوز",
-}
-REC_AR = {
-"Maintain healthy routines":"حافظ على العادات الصحية المتوازنة",
-"Discuss the result with a healthcare professional":"ناقش النتيجة مع مختص رعاية صحية",
-"Arrange clinical evaluation":"رتّب مراجعة طبية لتقييم النتيجة",
-"Blood pressure needs prompt attention":"ضغط الدم يحتاج إلى اهتمام طبي سريع",
-"Review the blood pressure reading":"ناقش قراءة ضغط الدم",
-"Keep monitoring blood pressure":"استمر في متابعة ضغط الدم",
-"Interpret BMI in context":"فسّر مؤشر كتلة الجسم ضمن السياق الصحي",
-"A fasting comparison is unavailable":"لا تتوفر مقارنة باستخدام حدود سكر الصائم",
-"Review the low glucose reading":"راجع قراءة الجلوكوز المنخفضة",
-"Correct the input data":"صحح بيانات الإدخال",
-}
-
-REC_MESSAGE_AR = {
-"Maintain healthy routines":"استمر في اتباع عادات يومية متوازنة، وناقش الفحوصات الدورية المناسبة مع مختص.",
-"Discuss the result with a healthcare professional":"ناقش النتيجة مع مختص رعاية صحية، واسأله عما إذا كانت إعادة الاختبار أو إجراء اختبار A1C مناسبًا.",
-"Arrange clinical evaluation":"تحتاج هذه القراءة إلى تقييم سريري وتأكيد بالاختبارات المناسبة. لا تبدأ دواءً أو تغيّر علاجًا بناءً على تقرير التطبيق.",
-"Blood pressure needs prompt attention":"اطلب إرشادًا طبيًا سريعًا. إذا ظهرت أعراض مقلقة، اطلب المساعدة الطبية الطارئة.",
-"Review the blood pressure reading":"القياس الواحد لا يشخّص ارتفاع ضغط الدم. ناقش إعادة القياس وتفسير النتائج مع مختص.",
-"Keep monitoring blood pressure":"استخدم طريقة قياس صحيحة، وناقش القراءات المرتفعة المتكررة مع مختص رعاية صحية.",
-"Interpret BMI in context":"مؤشر كتلة الجسم أداة فحص ولا يصف الصحة بمفرده. يجب تفسيره في ضوء العمر والتاريخ الصحي والقياسات الأخرى.",
-"A fasting comparison is unavailable":"لم تُستخدم حدود سكر الصائم لهذه القراءة. اسأل مختصًا عن الاختبار وتوقيت القياس المناسبين.",
-"Review the low glucose reading":"القيمة الأقل من 70 مجم/ديسيلتر لا ينبغي اعتبارها نتيجة مطمئنة. اطلب مشورة طبية مؤهلة، خصوصًا عند وجود أعراض.",
-"Correct the input data":"صحح أخطاء الإدخال ثم أعد تشغيل التحليل.",
-}
-
-# ==========================================================================
-# SECTION 3 OF 9 - INPUT VALIDATION
-# (formerly validation.py)  Technical input guardrails, not medical limits.
-# ==========================================================================
-
-from typing import Any
-
-# Technical guardrails only; they prevent obvious data-entry mistakes.
+# input limits only, not medical thresholds
 INPUT_LIMITS = {
     "age": (1, 120),
     "glucose": (20, 600),
@@ -164,7 +67,7 @@ INPUT_LIMITS = {
 
 
 def validate_patient_data(data: dict[str, Any]) -> list[str]:
-    """Return human-readable validation errors. Empty list means valid input."""
+    """Return a list of input errors; empty means the input is valid."""
     errors: list[str] = []
 
     required = [
@@ -208,14 +111,6 @@ def validate_patient_data(data: dict[str, Any]) -> list[str]:
 
     return errors
 
-# ==========================================================================
-# SECTION 4 OF 9 - ANALYSIS ENGINE (27 RULES, 24 ASSESSMENT RULES)
-# (formerly analysis.py)  Explainable rule-based analysis engine.
-# ==========================================================================
-
-from datetime import datetime, timezone
-from typing import Any
-
 
 ENGINE_VERSION = "2.0"
 
@@ -253,7 +148,6 @@ def _rule(
     explanation: str,
     source: str,
 ) -> dict[str, str]:
-    """Build a consistent, UI-friendly rule result."""
     return {
         "rule_id": rule_id,
         "name": name,
@@ -265,12 +159,10 @@ def _rule(
 
 
 def _inactive(rule_id: str, name: str, reason: str = "Condition not met.") -> dict[str, str]:
-    """Represent a rule that was evaluated but did not activate."""
     return {"rule_id": rule_id, "name": name, "reason": reason, "status": "not_triggered"}
 
 
 def _bp_component_level(value: int, component: str) -> int:
-    """Map one BP component to the project's ordered category levels."""
     if component == "systolic":
         if value > 180:
             return 4
@@ -292,7 +184,6 @@ def _bp_component_level(value: int, component: str) -> int:
 
 
 def classify_bmi(bmi: float) -> tuple[str, str, str]:
-    """Return adult BMI category, rule ID, and a cautious explanation."""
     if bmi < 18.5:
         return "Underweight", "B001", "BMI is below 18.5 kg/m². BMI is a screening measure, not a diagnosis."
     if bmi < 25:
@@ -307,7 +198,6 @@ def classify_bmi(bmi: float) -> tuple[str, str, str]:
 
 
 def classify_blood_pressure(systolic: int, diastolic: int) -> tuple[str, str, str]:
-    """Return the highest category reached by either BP component."""
     if systolic > 180 or diastolic > 120:
         return (
             "Severe Range", "BP005",
@@ -323,7 +213,6 @@ def classify_blood_pressure(systolic: int, diastolic: int) -> tuple[str, str, st
 
 
 def _empty_result(errors: list[str], rule: dict[str, str], summary: str) -> dict[str, Any]:
-    """Return the stable result structure when analysis cannot proceed."""
     return {
         "valid": False,
         "errors": errors,
@@ -351,7 +240,6 @@ def _build_recommendations(
     bp_rule: str,
     bmi_rule: str,
 ) -> list[dict[str, str]]:
-    """Create cautious educational next steps; never prescribe treatment."""
     items: list[dict[str, str]] = []
 
     if glucose_type != "Fasting":
@@ -424,11 +312,7 @@ def _build_recommendations(
 
 
 def analyze_data(data: dict[str, Any]) -> dict[str, Any]:
-    """Analyze one patient record and return legacy plus expanded result fields.
-
-    The glucose classification is based only on fasting glucose. BMI, blood
-    pressure, age, family history, and insulin remain separate indicators.
-    """
+    """Run the 27 rules on one patient record and return the result."""
     errors = validate_patient_data(data)
     triggered: list[dict[str, str]] = []
     inactive: list[dict[str, str]] = []
@@ -458,7 +342,6 @@ def analyze_data(data: dict[str, Any]) -> dict[str, Any]:
             "Analysis was not performed because the age is outside the project's defined scope.",
         )
 
-    # These control rules were evaluated and did not block this valid adult record.
     inactive.extend([
         "C003 — Age below project eligibility",
         "C004 — Invalid or missing input blocks analysis",
@@ -473,7 +356,7 @@ def analyze_data(data: dict[str, Any]) -> dict[str, Any]:
     family_history = data["family_history"]
     insulin = data.get("insulin")
 
-    # Age context
+    # age
     if age >= 45:
         triggered.append(_rule("A001", "Age 45 or older", "Age", "Risk factor present",
             "Age 45 or older is a recognized type 2 diabetes risk factor; it does not determine the glucose category.",
@@ -485,7 +368,7 @@ def analyze_data(data: dict[str, Any]) -> dict[str, Any]:
             "Project logic"))
         inactive.append("A001 — Age 45 or older")
 
-    # Family history context
+    # family history
     if family_history:
         triggered.append(_rule("F001", "Parent or sibling with type 2 diabetes", "Family History",
             "Risk factor present",
@@ -499,12 +382,12 @@ def analyze_data(data: dict[str, Any]) -> dict[str, Any]:
             "Project logic"))
         inactive.append("F001 — Parent or sibling with type 2 diabetes")
 
-    # BMI: independent indicator
+    # BMI
     bmi_label, bmi_rule, bmi_explanation = classify_bmi(bmi)
     triggered.append(_rule(bmi_rule, BMI_RULES[bmi_rule], "BMI", bmi_label, bmi_explanation, BMI_SOURCE))
     inactive.extend(f"{rid} — {name}" for rid, name in BMI_RULES.items() if rid != bmi_rule)
 
-    # Blood pressure: highest category reached by either component
+    # blood pressure
     bp_label, bp_rule, bp_explanation = classify_blood_pressure(systolic, diastolic)
     triggered.append(_rule(bp_rule, BP_RULES[bp_rule], "Blood Pressure", bp_label, bp_explanation, BP_SOURCE))
     inactive.extend(f"{rid} — {name}" for rid, name in BP_RULES.items() if rid != bp_rule)
@@ -514,7 +397,7 @@ def analyze_data(data: dict[str, Any]) -> dict[str, Any]:
         warnings.append(message)
         safety_flags.append({"level": "urgent_review", "indicator": "Blood Pressure", "message": message})
 
-    # Insulin remains optional and display-only
+    # insulin is optional
     if insulin is None:
         triggered.append(_rule("I002", "Insulin value not provided", "Insulin", "Not Provided",
             "Insulin is optional and is not used in the final classification.", "Project logic"))
@@ -526,7 +409,7 @@ def analyze_data(data: dict[str, Any]) -> dict[str, Any]:
             "MedlinePlus Insulin Blood Test"))
         inactive.append("I002 — Insulin value not provided")
 
-    # Glucose classification: fasting thresholds are never applied to random/unknown values.
+    # fasting thresholds only apply to fasting readings
     glucose_class: str | None = None
     glucose_rule: str | None = None
     if glucose_type == "Random":
@@ -572,7 +455,7 @@ def analyze_data(data: dict[str, Any]) -> dict[str, Any]:
             warnings.append(low_message)
             safety_flags.append({"level": "attention", "indicator": "Glucose", "message": low_message})
 
-    # Combined rule C006: compare the component categories, not raw numbers.
+    # C006: compare the categories, not the raw numbers
     systolic_level = _bp_component_level(systolic, "systolic")
     diastolic_level = _bp_component_level(diastolic, "diastolic")
     if systolic_level != diastolic_level:
@@ -583,13 +466,13 @@ def analyze_data(data: dict[str, Any]) -> dict[str, Any]:
     else:
         inactive.append("C006 — Use the higher BP category when numbers differ")
 
-    # Combined rule C007: BMI never modifies glucose classification.
+    # C007: BMI never changes the glucose result
     triggered.append(_rule("C007", "BMI remains independent of glucose classification",
         "Combined Logic", "Independent indicator",
         "BMI is reported separately and never adds points or changes the glucose classification.",
         "Project logic"))
 
-    # Combined rule C005: missing insulin never blocks analysis.
+    # C005: a missing insulin value does not block
     if insulin is None:
         triggered.append(_rule("C005", "Missing insulin does not block analysis",
             "Combined Logic", "Analysis continues",
@@ -627,7 +510,6 @@ def analyze_data(data: dict[str, Any]) -> dict[str, Any]:
             "and do not change this classification."
         )
 
-    # Explainability records are intentionally separate from the legacy rule objects.
     for item in triggered:
         explanations.append({
             "rule_id": item["rule_id"],
@@ -653,7 +535,6 @@ def analyze_data(data: dict[str, Any]) -> dict[str, Any]:
     recommendations = _build_recommendations(glucose_class, glucose, glucose_type, bp_rule, bmi_rule)
 
     return {
-        # Legacy keys retained for compatibility with the existing dashboard/report.
         "valid": True,
         "errors": [],
         "classification": glucose_class,
@@ -663,7 +544,6 @@ def analyze_data(data: dict[str, Any]) -> dict[str, Any]:
         "warnings": warnings,
         "indicators": indicators,
         "summary": summary,
-        # Expanded V2 fields.
         "engine_version": ENGINE_VERSION,
         "data_quality": data_quality,
         "explanations": explanations,
@@ -681,14 +561,6 @@ def analyze_data(data: dict[str, Any]) -> dict[str, Any]:
         },
         "analysis_timestamp_utc": datetime.now(timezone.utc).isoformat(),
     }
-
-# ==========================================================================
-# SECTION 5 OF 9 - REPORT BUILDING
-# (formerly report.py)  Structured report, Markdown and JSON generation.
-# ==========================================================================
-
-from datetime import datetime, timezone
-from typing import Any, Iterable
 
 
 REPORT_VERSION = "2.0"
@@ -734,7 +606,6 @@ def _display(value: Any, fallback: str = "Not available") -> str:
 
 
 def _normalise_recommendations(items: Any) -> list[dict[str, str]]:
-    """Accept both legacy string recommendations and V2 recommendation objects."""
     normalised: list[dict[str, str]] = []
     for item in _safe_list(items):
         if isinstance(item, str):
@@ -758,7 +629,6 @@ def _normalise_recommendations(items: Any) -> list[dict[str, str]]:
 
 
 def _normalise_rules(items: Any) -> list[dict[str, str]]:
-    """Normalise rule records while retaining IDs and explanatory details."""
     output: list[dict[str, str]] = []
     for item in _safe_list(items):
         if isinstance(item, dict):
@@ -786,7 +656,6 @@ def _normalise_rules(items: Any) -> list[dict[str, str]]:
 
 
 def _input_summary(data: Any) -> dict[str, Any]:
-    """Copy only known project input fields into a stable report structure."""
     source = _safe_dict(data)
     keys = (
         "age", "glucose", "glucose_type", "bmi", "height", "weight",
@@ -924,7 +793,7 @@ def _build_safety_section(result: dict[str, Any]) -> dict[str, Any]:
                 "message": _display(item.get("message")),
             })
     warnings = [str(item) for item in _safe_list(result.get("warnings"))]
-    # Preserve warnings that were not already represented by a structured flag.
+    # keep warnings that no flag covers yet
     known_messages = {flag["message"] for flag in flags}
     for warning in warnings:
         if warning not in known_messages:
@@ -958,14 +827,7 @@ def _build_rule_audit(result: dict[str, Any]) -> dict[str, Any]:
 
 
 def build_report(data: dict, result: dict) -> dict[str, Any]:
-    """Build a structured report while preserving the original report keys.
-
-    The returned dictionary includes:
-    - legacy keys used by the original Streamlit/report layer;
-    - structured sections for dashboard rendering;
-    - normalized recommendations, safety flags, and rule audit details;
-    - report and engine version metadata.
-    """
+    """Turn an analysis result into the report dict used by the UI and exports."""
     result = _safe_dict(result)
     valid = bool(result.get("valid"))
 
@@ -1003,7 +865,6 @@ def build_report(data: dict, result: dict) -> dict[str, Any]:
             "generated_at_utc": datetime.now(timezone.utc).isoformat(),
             "analysis_timestamp_utc": result.get("analysis_timestamp_utc"),
         }
-        # Backward-compatible plain text recommendation list.
         report["recommendation_text"] = [item["message"] for item in report["recommendations"]]
         return report
 
@@ -1021,7 +882,6 @@ def build_report(data: dict, result: dict) -> dict[str, Any]:
     quality = _build_quality_notes(result, indicators)
     audit = _build_rule_audit(result)
 
-    # Legacy human-readable fields retained for compatibility.
     contributors = _build_contributors(indicators)
     contextual = _build_contextual_text(indicators)
     recommendation_text = [item["message"] for item in recommendations]
@@ -1053,7 +913,6 @@ def build_report(data: dict, result: dict) -> dict[str, Any]:
 
 
 def report_to_markdown(report: dict[str, Any]) -> str:
-    """Render a report as readable Markdown for Streamlit or file export."""
     report = _safe_dict(report)
     lines = [
         "# GlycoSense — Diabetes Risk Analysis Report",
@@ -1145,23 +1004,7 @@ def report_to_markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def report_to_json(report: dict[str, Any], *, indent: int = 2) -> str:
-    """Serialize a report to JSON without failing on unexpected custom objects."""
-    return json.dumps(report, ensure_ascii=False, indent=indent, default=str)
-
-# ==========================================================================
-# SECTION 6 OF 9 - CHARTS
-# (formerly charts.py)  Matplotlib visualisations.
-# ==========================================================================
-
-from collections import Counter
-from typing import Any, Iterable
-
-from matplotlib.figure import Figure
-from matplotlib.ticker import MaxNLocator
-
-
-# Centralized visual theme. Change colors here to restyle every chart.
+# chart colours
 THEME = {
     "background": "#FFFFFF",
     "surface": "#F6F8FC",
@@ -1193,17 +1036,7 @@ BMI_BANDS = [
 ]
 
 
-def _valid_number(value: Any) -> bool:
-    """Return True for finite numeric values (excluding booleans)."""
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(float(value))
-    )
-
-
 def _number(value: Any, fallback: float | None = None) -> float | None:
-    """Safely convert a value to a finite float."""
     try:
         converted = float(value)
     except (TypeError, ValueError):
@@ -1218,7 +1051,6 @@ def _base_chart(
     xlabel: str | None = None,
     ylabel: str | None = None,
 ) -> tuple[Figure, Any]:
-    """Create a chart using the shared GlycoSense visual theme."""
     fig, ax = plt.subplots(figsize=figsize, dpi=110)
     fig.patch.set_facecolor(THEME["background"])
     ax.set_facecolor(THEME["background"])
@@ -1240,7 +1072,6 @@ def _base_chart(
 
 def _empty_chart(message: str, title: str = "Chart unavailable",
                  figsize: tuple[float, float] = (7.2, 2.6)) -> Figure:
-    """Return a friendly placeholder instead of raising on missing data."""
     fig, ax = _base_chart(figsize, title=title)
     ax.text(0.5, 0.5, message, transform=ax.transAxes, ha="center", va="center",
             color=THEME["muted"], fontsize=9, wrap=True)
@@ -1258,7 +1089,6 @@ def _add_reference_bands(
     label_y: float = -0.32,
     fontsize: int = 8,
 ) -> None:
-    """Draw a segmented horizontal reference bar and labels."""
     for start, end, label, color in bands:
         ax.barh([y], [end - start], left=start, color=color, height=height,
                 edgecolor="white", linewidth=1.2, zorder=2)
@@ -1267,7 +1097,6 @@ def _add_reference_bands(
 
 
 def _marker_label(ax: Any, value: float, y: float, text: str, xmin: float, xmax: float) -> None:
-    """Place the measurement marker label without clipping at chart edges."""
     ax.axvline(value, color=THEME["text"], linewidth=2, ymin=0.17, ymax=0.88, zorder=4)
     x_position = min(max(value, xmin + (xmax - xmin) * 0.08),
                      xmax - (xmax - xmin) * 0.08)
@@ -1276,7 +1105,6 @@ def _marker_label(ax: Any, value: float, y: float, text: str, xmin: float, xmax:
 
 
 def glucose_reference_chart(glucose: float, glucose_type: str) -> Figure:
-    """Show fasting glucose reference bands; never apply them to random/unknown."""
     value = _number(glucose)
     kind = str(glucose_type or "Unknown").strip().title()
     if kind != "Fasting":
@@ -1296,7 +1124,7 @@ def glucose_reference_chart(glucose: float, glucose_type: str) -> Figure:
     )
     xmin, xmax = 0.0, max(220.0, value * 1.08)
     bands = list(GLUCOSE_BANDS)
-    # Extend the last visual band if the value exceeds the standard display range.
+    # stretch the last band when the value is off the scale
     if xmax > 220:
         bands[-1] = (126, xmax, "126+", THEME["red"])
     _add_reference_bands(ax, bands)
@@ -1311,7 +1139,6 @@ def glucose_reference_chart(glucose: float, glucose_type: str) -> Figure:
 
 
 def bmi_reference_chart(bmi: float) -> Figure:
-    """Show adult BMI screening bands and the entered value."""
     value = _number(bmi)
     if value is None or value <= 0:
         return _empty_chart("Enter a valid positive BMI value.",
@@ -1338,7 +1165,6 @@ def bmi_reference_chart(bmi: float) -> Figure:
 
 
 def blood_pressure_chart(systolic: float, diastolic: float) -> Figure:
-    """Compare systolic and diastolic readings as separate measurements."""
     sys_value = _number(systolic)
     dia_value = _number(diastolic)
     if sys_value is None or dia_value is None or sys_value <= 0 or dia_value <= 0:
@@ -1364,57 +1190,12 @@ def blood_pressure_chart(systolic: float, diastolic: float) -> Figure:
 
 
 def indicator_bar_chart(data: dict) -> Figure:
-    """Legacy-compatible wrapper for the blood pressure comparison chart."""
     if not isinstance(data, dict):
         return _empty_chart("Blood pressure data is unavailable.", title="Blood pressure")
     return blood_pressure_chart(data.get("systolic_bp"), data.get("diastolic_bp"))
 
 
-def indicator_overview_chart(result: dict) -> Figure:
-    """Summarize which independent indicators have a reported classification.
-
-    This chart intentionally does not combine indicators into a score.
-    """
-    indicators = result.get("indicators", {}) if isinstance(result, dict) else {}
-    if not isinstance(indicators, dict) or not indicators:
-        return _empty_chart("Indicator details are unavailable.", title="Indicator overview")
-
-    glucose = indicators.get("glucose", {})
-    bmi = indicators.get("bmi", {})
-    bp = indicators.get("blood_pressure", {})
-    entries = [
-        ("Glucose", glucose.get("classification", "Not classified") if isinstance(glucose, dict) else "Not classified"),
-        ("BMI", bmi.get("classification", "Not available") if isinstance(bmi, dict) else "Not available"),
-        ("Blood pressure", bp.get("classification", "Not available") if isinstance(bp, dict) else "Not available"),
-    ]
-    color_map = {
-        "Low Indicator Level": THEME["green"],
-        "Moderate Indicator Level": THEME["amber"],
-        "High Indicator Level": THEME["red"],
-        "Not classified": THEME["grey"],
-        "Not available": THEME["grey"],
-    }
-    fig, ax = _base_chart((7.2, 2.8), title="Independent indicator overview")
-    y_positions = list(range(len(entries)))[::-1]
-    for y, (label, status) in zip(y_positions, entries):
-        color = color_map.get(status, THEME["blue"])
-        ax.scatter([0.04], [y], s=95, color=color, transform=ax.get_yaxis_transform(),
-                   clip_on=False, zorder=3)
-        ax.text(0.09, y, label, transform=ax.get_yaxis_transform(),
-                va="center", fontsize=9, color=THEME["text"])
-        ax.text(0.98, y, str(status), transform=ax.get_yaxis_transform(),
-                va="center", ha="right", fontsize=8.5, color=THEME["muted"])
-    ax.set_xlim(0, 1)
-    ax.set_ylim(-0.6, len(entries) - 0.4)
-    ax.set_axis_off()
-    ax.text(0.02, -0.18, "Indicators are displayed separately; no combined risk score is calculated.",
-            transform=ax.transAxes, fontsize=7.5, color=THEME["muted"])
-    fig.tight_layout()
-    return fig
-
-
 def triggered_rules_chart(result: dict) -> Figure:
-    """Show triggered-rule counts by indicator, not as a severity score."""
     rules = result.get("triggered_rules", []) if isinstance(result, dict) else []
     counts: Counter[str] = Counter()
     for rule in rules:
@@ -1440,85 +1221,6 @@ def triggered_rules_chart(result: dict) -> Figure:
     return fig
 
 
-def rule_activation_chart(result: dict) -> Figure:
-    """Display the rule audit as triggered vs not-triggered counts."""
-    audit = result.get("rule_audit", {}) if isinstance(result, dict) else {}
-    triggered = audit.get("triggered", result.get("triggered_rules", [])) if isinstance(audit, dict) else []
-    not_triggered = audit.get("not_triggered", result.get("not_triggered_rules", [])) if isinstance(audit, dict) else []
-    triggered_count = len(triggered) if isinstance(triggered, list) else 0
-    inactive_count = len(not_triggered) if isinstance(not_triggered, list) else 0
-    if triggered_count + inactive_count == 0:
-        return _empty_chart("Rule audit details are unavailable.", title="Rule audit")
-    fig, ax = _base_chart((6.6, 2.5), title="Rule evaluation summary")
-    labels = ["Triggered", "Not triggered"]
-    values = [triggered_count, inactive_count]
-    bars = ax.bar(labels, values, color=[THEME["blue"], THEME["grey"]],
-                  width=0.52, edgecolor="none", zorder=3)
-    ax.bar_label(bars, padding=4, fontsize=9, color=THEME["text"])
-    ax.set_ylabel("Rule records")
-    ax.set_ylim(0, max(values) * 1.25 + 1)
-    ax.yaxis.set_major_locator(MaxNLocator(integer=True))
-    ax.grid(axis="y", color=THEME["grid"], linewidth=0.8, zorder=0)
-    ax.set_axisbelow(True)
-    fig.tight_layout()
-    return fig
-
-
-def synthetic_demo_chart(counts: dict[str, int] | None = None) -> Figure:
-    """Display synthetic demo counts; never present them as population statistics."""
-    demo_counts = counts or {"Low": 10, "Moderate": 10, "High": 10}
-    labels = ["Low", "Moderate", "High"]
-    values = []
-    for label in labels:
-        value = demo_counts.get(label, 0)
-        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
-            return _empty_chart("Demo counts must be non-negative integers.",
-                                title="Synthetic demo distribution")
-        values.append(value)
-    if sum(values) == 0:
-        return _empty_chart("No synthetic demo records to display.",
-                            title="Synthetic demo distribution")
-    fig, ax = _base_chart(
-        (6.6, 2.8),
-        title="Synthetic demo dataset distribution",
-        ylabel="Artificial example records",
-    )
-    bars = ax.bar(labels, values,
-                  color=[THEME["green"], THEME["amber"], THEME["red"]],
-                  width=0.55, edgecolor="none", zorder=3)
-    ax.bar_label(bars, padding=4, fontsize=9, color=THEME["text"])
-    ax.set_ylim(0, max(values) * 1.25 + 1)
-    ax.yaxis.set_major_locator(MaxNLocator(integer=True))
-    ax.grid(axis="y", color=THEME["grid"], linewidth=0.8, zorder=0)
-    ax.set_axisbelow(True)
-    ax.text(0.5, -0.23, "Synthetic examples only — not population statistics or medical evidence.",
-            transform=ax.transAxes, ha="center", fontsize=7.5, color=THEME["muted"])
-    fig.tight_layout()
-    return fig
-
-
-def render_chart_safely(chart_function: Any, *args: Any, **kwargs: Any) -> Figure:
-    """Guard the Streamlit presentation layer from an unexpected chart exception.
-
-    Returns a placeholder figure. The caller may log the exception separately.
-    """
-    try:
-        figure = chart_function(*args, **kwargs)
-        if not isinstance(figure, Figure):
-            raise TypeError("Chart function did not return a Matplotlib Figure.")
-        return figure
-    except Exception as exc:  # presentation guard; do not expose traceback to users
-        return _empty_chart(
-            f"This visualization could not be rendered ({type(exc).__name__}). "
-            "The analysis result is not changed.",
-            title="Visualization unavailable",
-        )
-
-# ==========================================================================
-# SECTION 7 OF 9 - DEMO CASES
-# (formerly demo_cases.py)  Synthetic demonstration profiles, no real patient data.
-# ==========================================================================
-
 DEMO_CASES = {
     "normal_fasting": {"name_en":"Typical fasting range","name_ar":"سكر صائم ضمن النطاق المرجعي","description_en":"Fasting glucose below 100 mg/dL.","description_ar":"قراءة سكر صائم أقل من 100 مجم/ديسيلتر.","data":{"age":32,"glucose":92.0,"glucose_type":"Fasting","height_cm":168.0,"weight_kg":64.0,"systolic_bp":116,"diastolic_bp":74,"family_history":False,"insulin":None}},
     "moderate_fasting": {"name_en":"Moderate fasting indicator","name_ar":"مؤشر سكر صائم متوسط","description_en":"Fasting glucose in the 100–125 mg/dL interval.","description_ar":"قراءة صائم بين 100 و125 مجم/ديسيلتر.","data":{"age":46,"glucose":112.0,"glucose_type":"Fasting","height_cm":174.0,"weight_kg":79.0,"systolic_bp":132,"diastolic_bp":84,"family_history":True,"insulin":14.2}},
@@ -1529,6 +1231,7 @@ DEMO_CASES = {
     "bp_attention": {"name_en":"Blood pressure attention","name_ar":"حالة تتطلب مراجعة ضغط الدم","description_en":"Displays glucose separately from a higher BP category.","description_ar":"تعرض السكر بشكل مستقل عن تصنيف ضغط الدم الأعلى.","data":{"age":52,"glucose":96.0,"glucose_type":"Fasting","height_cm":169.0,"weight_kg":76.0,"systolic_bp":184,"diastolic_bp":122,"family_history":True,"insulin":11.0}},
 }
 
+
 def build_patient_data(profile: dict) -> dict:
     d=profile["data"]; h=float(d["height_cm"])/100
     return {"age":int(d["age"]),"glucose":float(d["glucose"]),"glucose_type":d["glucose_type"],
@@ -1536,44 +1239,17 @@ def build_patient_data(profile: dict) -> dict:
             "diastolic_bp":int(d["diastolic_bp"]),"family_history":bool(d["family_history"]),
             "insulin":None if d.get("insulin") is None else float(d["insulin"])}
 
-# ==========================================================================
-# SECTION 8 OF 9 - ASSESSMENT SERVICE (PROVIDER BOUNDARY)
-# (formerly assessment_service.py)  Stable application-service boundary.
-# ==========================================================================
 
-from typing import Any, Protocol
-
-class AnalysisProvider(Protocol):
-    name: str
-    def analyze(self, patient_data: dict[str, Any]) -> dict[str, Any]: ...
-
-class RuleBasedProvider:
-    name = "rule_based"
-    def analyze(self, patient_data: dict[str, Any]) -> dict[str, Any]:
-        return analyze_data(patient_data)
-
-def run_assessment(patient_data: dict[str, Any], provider: AnalysisProvider | None = None) -> dict[str, Any]:
-    active = provider or RuleBasedProvider()
-    result = active.analyze(patient_data)
-    return {"schema_version":"1.0","engine_type":active.name,"patient_data":dict(patient_data),
+def run_assessment(patient_data: dict[str, Any]) -> dict[str, Any]:
+    """Run the analysis and package it together with its report."""
+    result = analyze_data(patient_data)
+    return {"schema_version":"1.0","engine_type":"rule_based","patient_data":dict(patient_data),
             "analysis":result,"report":build_report(patient_data,result)}
+
 
 def assessment_markdown(payload: dict[str, Any]) -> str:
     return report_to_markdown(payload.get("report",{}))
 
-# ==========================================================================
-# SECTION 9 OF 9 - STREAMLIT USER INTERFACE
-# (formerly app.py)  Two-page UI: patient input and analysis results.
-# ==========================================================================
-
-from typing import Any
-
-
-
-
-# ============================================================
-# PAGE CONFIGURATION
-# ============================================================
 
 st.set_page_config(
     page_title="GlycoSense | Health Assessment",
@@ -1582,10 +1258,6 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-
-# ============================================================
-# SESSION STATE
-# ============================================================
 
 FORM_KEYS = (
     "age",
@@ -1686,10 +1358,6 @@ def run_current_assessment() -> None:
     st.session_state.assessment_payload = run_assessment(patient_data)
     st.session_state.page = "Results"
 
-
-# ============================================================
-# RESULT INTERPRETATION
-# ============================================================
 
 def glucose_interpretation(
     patient_data: dict[str, Any]
@@ -1846,10 +1514,6 @@ def safe_text(value: Any) -> str:
     return str(value)
 
 
-# ============================================================
-# TOP NAVIGATION
-# ============================================================
-
 top_left, top_right = st.columns([4, 1])
 
 with top_left:
@@ -1907,10 +1571,6 @@ with action_col:
 st.divider()
 
 
-# ============================================================
-# ASSESSMENT PAGE
-# ============================================================
-
 if st.session_state.page == "Assessment":
 
     st.header(
@@ -1935,9 +1595,6 @@ if st.session_state.page == "Assessment":
             )
         )
 
-    # --------------------------------------------------------
-    # DEMONSTRATION CASES
-    # --------------------------------------------------------
 
     with st.expander(
         tr(
@@ -2000,9 +1657,6 @@ if st.session_state.page == "Assessment":
             )
         )
 
-    # --------------------------------------------------------
-    # RESET
-    # --------------------------------------------------------
 
     reset_col, hint_col = st.columns([1, 3])
 
@@ -2024,9 +1678,6 @@ if st.session_state.page == "Assessment":
             )
         )
 
-    # --------------------------------------------------------
-    # FORM
-    # --------------------------------------------------------
 
     with st.form(
         "glycosense_assessment_form",
@@ -2226,10 +1877,6 @@ if st.session_state.page == "Assessment":
     )
 
 
-# ============================================================
-# RESULTS PAGE
-# ============================================================
-
 elif st.session_state.page == "Results":
 
     payload = st.session_state.assessment_payload
@@ -2278,9 +1925,6 @@ elif st.session_state.page == "Results":
             )
         )
 
-        # ----------------------------------------------------
-        # CLEAR GLUCOSE RESULT
-        # ----------------------------------------------------
 
         glucose_title, glucose_message, glucose_level = (
             glucose_interpretation(patient_data)
@@ -2310,9 +1954,6 @@ elif st.session_state.page == "Results":
                 f'{patient_data.get("glucose", "—")} mg/dL',
             )
 
-        # ----------------------------------------------------
-        # ENGINE CLASSIFICATION
-        # ----------------------------------------------------
 
         classification = (
             result.get("classification_label")
@@ -2357,9 +1998,6 @@ elif st.session_state.page == "Results":
                 )
             )
 
-        # ----------------------------------------------------
-        # MEASUREMENTS SUMMARY
-        # ----------------------------------------------------
 
         st.subheader(
             tr(
@@ -2420,9 +2058,6 @@ elif st.session_state.page == "Results":
             ),
         )
 
-        # ----------------------------------------------------
-        # CHARTS
-        # ----------------------------------------------------
 
         st.divider()
 
@@ -2523,9 +2158,6 @@ elif st.session_state.page == "Results":
                         if figure is not None:
                             plt.close(figure)
 
-        # ----------------------------------------------------
-        # WARNINGS
-        # ----------------------------------------------------
 
         warnings = result.get("warnings") or []
 
@@ -2557,9 +2189,6 @@ elif st.session_state.page == "Results":
 
                 st.warning(message)
 
-        # ----------------------------------------------------
-        # RECOMMENDATIONS
-        # ----------------------------------------------------
 
         recommendations = result.get("recommendations") or []
 
@@ -2609,9 +2238,6 @@ elif st.session_state.page == "Results":
                         f"• {safe_text(recommendation)}"
                     )
 
-        # ----------------------------------------------------
-        # TRIGGERED RULES
-        # ----------------------------------------------------
 
         triggered_rules = result.get("triggered_rules") or []
 
@@ -2672,9 +2298,6 @@ elif st.session_state.page == "Results":
 
                     st.write(safe_text(rule))
 
-        # ----------------------------------------------------
-        # TECHNICAL DETAILS AND EXPORT
-        # ----------------------------------------------------
 
         with st.expander(
             tr(
@@ -2747,9 +2370,6 @@ elif st.session_state.page == "Results":
                     result.get("rule_audit") or {}
                 )
 
-        # ----------------------------------------------------
-        # MEDICAL DISCLAIMER
-        # ----------------------------------------------------
 
         st.divider()
 
